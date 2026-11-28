@@ -649,7 +649,7 @@ public final class SubtitleServer: @unchecked Sendable {
         // Telefon mesajı kendi balonunda: TV çeviriyi balona sığdırır (eski TV yok sayar, özgün stilde çizer).
         if item.bubble { result["bubble"] = true }
         // OCR kutusu balonun dış kenarını içermez. Köşe, oyun görünüşündeki gibi satır yüksekliğinin 0,6'sı kadar (kare
-        // yüksekliğine oranla, `TextPaint.radius` ile aynı birimde; TV uygulaması 0.9.128); ölçülmemiş kuyruk gönderilmez.
+        // yüksekliğine oranla, `TextPaint.radius` ile aynı birimde; TV uygulaması 0.9.129); ölçülmemiş kuyruk gönderilmez.
         if item.phone?.role.isBubble == true, result["radius"] == nil, item.lineHeight > 0 {
             result["radius"] = unitNumber(ScreenPhoneCard.bubbleRadius * item.lineHeight)
         }
