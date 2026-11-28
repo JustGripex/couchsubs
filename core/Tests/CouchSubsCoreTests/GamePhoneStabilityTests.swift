@@ -124,6 +124,7 @@ final class GamePhoneStabilityTests: XCTestCase {
     }
 
     /// Bir mesajın ilk çevirisi bütün OCR okunuşlarında kalır; anlamı değişen okuma ayrı çevrilir.
+    @MainActor
     func testPhoneMemoryKeepsTheFirstTranslationAcrossReplyOcrVariants() {
         let original = "You still have that jumpsuit? I kinda wanna see Jay in it. You'll like it, Jay. Really breathable."
         let translation = "Tulum hâlâ sende mi? Jay'i onunla görmek isterim. Beğenirsin Jay, hava alıyor."
