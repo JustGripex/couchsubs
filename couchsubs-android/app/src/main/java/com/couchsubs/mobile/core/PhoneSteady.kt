@@ -70,8 +70,13 @@ object PhoneSteady {
 
     /** Aynı mesajın okunuşunda en çok bu kadar sözcükte tek harf kayabilir. */
     const val SLIP_WORDS = 2
-    /** Tek harf kayması yalnız en az bu kadar harfli sözcükte aranır ("cold" / "bold" gibi kısa sözcükler anlam taşır). */
+    /** Aynı uzunlukta tek harf değişimi yalnız en az bu kadar harfli sözcükte aranır ("cold" / "bold" gibi kısa sözcükler anlam taşır). */
     private const val SLIP_LETTERS = 5
+    /**
+     * Yan yana çift harfin tek okunması en az bu kadar harfli kısa sözcükte de aynı sözcüktür ("stuff" / "stuf"); "of" / "off",
+     * "to" / "too" gibi iki üç harfli sözcükte anlam değişir (Mac ile aynı).
+     */
+    private const val DOUBLED_SLIP_LETTERS = 4
     private val ECHOED_LETTER = Regex("""(\p{L}),\1\b""", RegexOption.IGNORE_CASE)
 
     /**
@@ -86,7 +91,8 @@ object PhoneSteady {
 
     /**
      * Sözcük sayısı aynı, en çok [SLIP_WORDS] sözcükte OCR'ın tek harf kayması: aynı uzunlukta tek harf değişimi
-     * ("breathabie") ya da yan yana yinelenen harf ("SOMETHINnG"). Başa harf eklenmesi ("here" / "there") eşleşmez.
+     * ("breathabie") ya da yan yana yinelenen harf ("SOMETHINnG", "stuff" / "stuf"). Başa harf eklenmesi ("here" / "there")
+     * eşleşmez.
      */
     private fun letterSlips(a: String, b: String): Boolean {
         val x = readingLetters(a).split(' ')
@@ -101,10 +107,10 @@ object PhoneSteady {
     }
 
     private fun letterSlip(p: String, q: String): Boolean {
-        if (minOf(p.length, q.length) < SLIP_LETTERS || !p.all { it.isLetter() } || !q.all { it.isLetter() }) return false
-        if (p.length == q.length) return p.indices.count { p[it] != q[it] } == 1
+        if (!p.all { it.isLetter() } || !q.all { it.isLetter() }) return false
+        if (p.length == q.length) return p.length >= SLIP_LETTERS && p.indices.count { p[it] != q[it] } == 1
         val (shorter, longer) = if (p.length < q.length) p to q else q to p
-        if (longer.length != shorter.length + 1) return false
+        if (shorter.length < DOUBLED_SLIP_LETTERS || longer.length != shorter.length + 1) return false
         for (i in 1 until longer.length)
             if (longer[i] == longer[i - 1] && longer.removeRange(i, i + 1) == shorter) return true
         return false

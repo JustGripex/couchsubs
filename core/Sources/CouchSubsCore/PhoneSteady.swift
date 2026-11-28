@@ -63,8 +63,12 @@ enum PhoneSteady {
 
     /// Aynı mesajın okunuşunda en çok bu kadar sözcükte tek harf kayabilir.
     static let slipWords = 2
-    /// Tek harf kayması yalnız en az bu kadar harfli sözcükte aranır ("cold" / "bold" gibi kısa sözcükler anlam taşır).
+    /// Aynı uzunlukta tek harf değişimi yalnız en az bu kadar harfli sözcükte aranır ("cold" / "bold" gibi kısa sözcükler
+    /// anlam taşır).
     private static let slipLetters = 5
+    /// Yan yana çift harfin tek okunması en az bu kadar harfli kısa sözcükte de aynı sözcüktür ("stuff" / "stuf"); "of" /
+    /// "off", "to" / "too" gibi iki üç harfli sözcükte anlam değişir (Windows ve Android ile aynı).
+    private static let doubledSlipLetters = 4
     private static let echoedLetter = try! NSRegularExpression(pattern: #"(\p{L}),\1\b"#, options: [.caseInsensitive])
 
     /// Karşılaştırma için okunuşun harfleri: "it,t" → "it", "You'l " → "You'll ", kesme işareti atılır; "rn" / "m",
@@ -80,7 +84,8 @@ enum PhoneSteady {
     }
 
     /// Sözcük sayısı aynı, en çok `slipWords` sözcükte OCR'ın tek harf kayması: aynı uzunlukta tek harf değişimi
-    /// ("breathabie") ya da yan yana yinelenen harf ("SOMETHINnG"). Başa harf eklenmesi ("here" / "there") eşleşmez.
+    /// ("breathabie") ya da yan yana yinelenen harf ("SOMETHINnG", "stuff" / "stuf"). Başa harf eklenmesi ("here" / "there")
+    /// eşleşmez.
     private static func letterSlips(_ a: String, _ b: String) -> Bool {
         let x = readingLetters(a).split(separator: " ").map(String.init)
         let y = readingLetters(b).split(separator: " ").map(String.init)
@@ -95,10 +100,10 @@ enum PhoneSteady {
 
     private static func letterSlip(_ p: String, _ q: String) -> Bool {
         let a = Array(p), b = Array(q)
-        guard min(a.count, b.count) >= slipLetters, a.allSatisfy(\.isLetter), b.allSatisfy(\.isLetter) else { return false }
-        if a.count == b.count { return zip(a, b).filter { $0 != $1 }.count == 1 }
+        guard a.allSatisfy(\.isLetter), b.allSatisfy(\.isLetter) else { return false }
+        if a.count == b.count { return a.count >= slipLetters && zip(a, b).filter { $0 != $1 }.count == 1 }
         let (shorter, longer) = a.count < b.count ? (a, b) : (b, a)
-        guard longer.count == shorter.count + 1 else { return false }
+        guard shorter.count >= doubledSlipLetters, longer.count == shorter.count + 1 else { return false }
         for i in 1..<longer.count where longer[i] == longer[i - 1] {
             var removed = longer
             removed.remove(at: i)

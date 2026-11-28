@@ -71,12 +71,16 @@ internal static class PhoneSteady
 
     /// <summary>Aynı mesajın okunuşunda en çok bu kadar sözcükte tek harf kayabilir.</summary>
     internal const int SlipWords = 2;
-    /// <summary>Tek harf kayması yalnız en az bu kadar harfli sözcükte aranır ("cold" / "bold" gibi kısa sözcükler anlam taşır).</summary>
+    /// <summary>Aynı uzunlukta tek harf değişimi yalnız en az bu kadar harfli sözcükte aranır ("cold" / "bold" gibi kısa
+    /// sözcükler anlam taşır).</summary>
     private const int SlipLetters = 5;
+    /// <summary>Yan yana çift harfin tek okunması en az bu kadar harfli kısa sözcükte de aynı sözcüktür ("stuff" / "stuf");
+    /// "of" / "off", "to" / "too" gibi iki üç harfli sözcükte anlam değişir (Mac ile aynı).</summary>
+    private const int DoubledSlipLetters = 4;
 
     /// <summary>
     /// Sözcük sayısı aynı, en çok <see cref="SlipWords"/> sözcükte OCR'ın tek harf kayması: aynı uzunlukta tek harf değişimi
-    /// ("breathabie") ya da yan yana yinelenen harf ("SOMETHINnG"). Başa harf eklenmesi ("here" / "there") eşleşmez
+    /// ("breathabie") ya da yan yana yinelenen harf ("SOMETHINnG", "stuff" / "stuf"). Başa harf eklenmesi ("here" / "there") eşleşmez
     /// (X, 28 Kas, beta.107: her kayma yeni çeviri istiyor, Türkçe her turda değişiyordu).
     /// </summary>
     private static bool LetterSlips(string a, string b)
@@ -91,10 +95,10 @@ internal static class PhoneSteady
 
     private static bool LetterSlip(string p, string q)
     {
-        if (Math.Min(p.Length, q.Length) < SlipLetters || !p.All(char.IsLetter) || !q.All(char.IsLetter)) return false;
-        if (p.Length == q.Length) return p.Where((c, i) => c != q[i]).Count() == 1;
+        if (!p.All(char.IsLetter) || !q.All(char.IsLetter)) return false;
+        if (p.Length == q.Length) return p.Length >= SlipLetters && p.Where((c, i) => c != q[i]).Count() == 1;
         var (shorter, longer) = p.Length < q.Length ? (p, q) : (q, p);
-        if (longer.Length != shorter.Length + 1) return false;
+        if (shorter.Length < DoubledSlipLetters || longer.Length != shorter.Length + 1) return false;
         for (int i = 1; i < longer.Length; i++)
             if (longer[i] == longer[i - 1] && longer.Remove(i, 1) == shorter) return true;
         return false;

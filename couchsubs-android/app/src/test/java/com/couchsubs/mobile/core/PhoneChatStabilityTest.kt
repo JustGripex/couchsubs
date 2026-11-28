@@ -60,6 +60,20 @@ class PhoneChatStabilityTest {
         assertNull(memory.translation("Meet me at exit 16."))
     }
 
+    /**
+     * Çift harfi tek okunan sözcük ("stuff" / "stuf") dört harfli de olsa aynı mesajdır; "of" / "off" gibi kısa sözcükte anlam
+     * değişir, aynı uzunlukta harf değişimi ("cold" / "bold") ve başa eklenen harf ("here" / "there") eşleşmez (Mac ile aynı
+     * deneme).
+     */
+    @Test
+    fun doubledLetterReadOnceIsTheSameMessage() {
+        assertTrue(PhoneSteady.sameReading("Dropped that stuff off for you", "Dropped that stuf off for you"))
+        assertTrue(PhoneSteady.sameReading("Thx amigo! U find anything else", "Thx amigo! U flnd anything else"))
+        assertFalse(PhoneSteady.sameReading("It is so cold outside tonight.", "It is so bold outside tonight."))
+        assertFalse(PhoneSteady.sameReading("I'm here waiting for you at the station.", "I'm there waiting for you at the station."))
+        assertFalse(PhoneSteady.sameReading("Drop it off for me now", "Drop it of for me now"))
+    }
+
     @Test
     fun selectedReplyKeepsItsOwnColour() {
         val handset = ScreenPhoneCard.Handset(GamePhoneGeometry.Pose(0.6087, 0.1026, 0.5528, 0.8395), 16.0 / 9)

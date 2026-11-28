@@ -146,6 +146,17 @@ final class GamePhoneStabilityTests: XCTestCase {
         XCTAssertNil(memory.translation(of: "Meet me at exit 16."))
     }
 
+    /// Çift harfi tek okunan sözcük ("stuff" / "stuf") dört harfli de olsa aynı mesajdır; "of" / "off" gibi kısa sözcükte
+    /// anlam değişir, aynı uzunlukta harf değişimi ("cold" / "bold") ve başa eklenen harf ("here" / "there") eşleşmez
+    /// (Windows ve Android'de aynı deneme).
+    func testDoubledLetterReadOnceIsTheSameMessage() {
+        XCTAssertTrue(PhoneSteady.sameReading("Dropped that stuff off for you", "Dropped that stuf off for you"))
+        XCTAssertTrue(PhoneSteady.sameReading("Thx amigo! U find anything else", "Thx amigo! U flnd anything else"))
+        XCTAssertFalse(PhoneSteady.sameReading("It is so cold outside tonight.", "It is so bold outside tonight."))
+        XCTAssertFalse(PhoneSteady.sameReading("I'm here waiting for you at the station.", "I'm there waiting for you at the station."))
+        XCTAssertFalse(PhoneSteady.sameReading("Drop it off for me now", "Drop it of for me now"))
+    }
+
     /// Aynı mesajın OCR'la bir iki harfi farklı okunuşu yeni mesaj sayılmaz: bilinen çevirisi kullanılır, çeviri gidip
     /// gelmez. Sayı ya da olumsuzluk değiştiren okuma ve kısa satır aynı mesaj sayılmaz (Windows ve Android'de aynı deneme).
     func testSameMessageReadSlightlyDifferentlyKeepsItsTranslation() {

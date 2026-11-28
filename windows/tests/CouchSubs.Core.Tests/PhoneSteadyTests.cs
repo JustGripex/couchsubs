@@ -64,6 +64,19 @@ public class PhoneSteadyTests
         Assert.False(PhoneSteady.SameReading("I'm here waiting for you at the station.", "I'm there waiting for you at the station."));
     }
 
+    /// <summary>Çift harfi tek okunan sözcük ("stuff" / "stuf") dört harfli de olsa aynı mesajdır; "of" / "off" gibi kısa
+    /// sözcükte anlam değişir, aynı uzunlukta harf değişimi ("cold" / "bold") ve başa eklenen harf ("here" / "there")
+    /// eşleşmez (Mac ile aynı deneme).</summary>
+    [Fact]
+    public void DoubledLetterReadOnceIsTheSameMessage()
+    {
+        Assert.True(PhoneSteady.SameReading("Dropped that stuff off for you", "Dropped that stuf off for you"));
+        Assert.True(PhoneSteady.SameReading("Thx amigo! U find anything else", "Thx amigo! U flnd anything else"));
+        Assert.False(PhoneSteady.SameReading("It is so cold outside tonight.", "It is so bold outside tonight."));
+        Assert.False(PhoneSteady.SameReading("I'm here waiting for you at the station.", "I'm there waiting for you at the station."));
+        Assert.False(PhoneSteady.SameReading("Drop it off for me now", "Drop it of for me now"));
+    }
+
     /// <summary>X, 28 Kas, beta.107 (dördüncü günlük): bitişik okunan sözcük yeni mesaj sayılıyor, sayfa yeniden
     /// yayımlanıyordu; paketin bulanık eşleşmesi "3 Members"ı "5 üye" gösteriyordu.</summary>
     [Fact]
