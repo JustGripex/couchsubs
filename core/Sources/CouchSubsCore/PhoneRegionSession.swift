@@ -611,12 +611,17 @@ final class PhoneRegionSession {
     /// Eksik okuma sayacı: kararı OCR yazımına değil sıradaki mesajlara bağlar; aynı eksik düzen art arda
     /// `PhoneSteady.degradedTurns` okumada gelirse bekletme biter (ekran eski sayfada takılı kalmaz).
     private func holdDegraded(_ read: Page) -> Bool {
-        let same = degradedRead.map { prior in
-            prior.bubbles.map { ($0.group.paragraphs.count, $0.group.phone?.role) }
-                .elementsEqual(read.bubbles.map { ($0.group.paragraphs.count, $0.group.phone?.role) }, by: { $0.0 == $1.0 && $0.1 == $1.1 })
-                && zip(prior.bubbles.flatMap(\.group.paragraphs), read.bubbles.flatMap(\.group.paragraphs))
-                    .allSatisfy { PhoneSteady.sameReading($0, $1) }
-        } ?? false
+        var same = false
+        if let prior = degradedRead {
+            let priorShape: [Int] = prior.bubbles.map { $0.group.paragraphs.count }
+            let readShape: [Int] = read.bubbles.map { $0.group.paragraphs.count }
+            let priorRoles: [ScreenPhoneCard.Role?] = prior.bubbles.map { $0.group.phone?.role }
+            let readRoles: [ScreenPhoneCard.Role?] = read.bubbles.map { $0.group.phone?.role }
+            let priorText: [String] = prior.bubbles.flatMap { $0.group.paragraphs }
+            let readText: [String] = read.bubbles.flatMap { $0.group.paragraphs }
+            same = priorShape == readShape && priorRoles == readRoles
+                && zip(priorText, readText).allSatisfy { PhoneSteady.sameReading($0, $1) }
+        }
         if !same {
             degradedRead = read
             degradedTurns = 0
