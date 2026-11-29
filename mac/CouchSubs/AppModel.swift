@@ -1704,9 +1704,7 @@ final class AppModel: ObservableObject {
 
     /// Base64 PSN hesap kimliği: boşluklar atılır, çözülen değer tam 8 bayt olmalı (12 karakter).
     static func accountId(fromBase64 value: String) -> Data? {
-        let trimmed = value.filter { !$0.isWhitespace }
-        guard trimmed.count == 12, let data = Data(base64Encoded: trimmed), data.count == 8 else { return nil }
-        return data
+        PSNAccount.accountId(fromBase64: value)
     }
 
     func discoverTVs() async -> [LGTV] { await services.discoverTVs() }
@@ -2544,7 +2542,7 @@ final class AppModel: ObservableObject {
             + "motor: \(onlineTranslationActive ? settings.onlineEngine.rawValue : "ücretsiz"), "
             + "seçilen motor: \(settings.translationEngine.rawValue), paketler: \(settings.gamePacks ? "açık" : "kapalı"), "
             + "görüntü: \(demoMode ? "deneme modu" : xbox != nil ? "Xbox (Beta)" : readsWindow ? "PS Remote Play penceresi" : captureTarget != nil ? "seçilen pencere" : "PS5"), "
-            + SubtitleLog.areaSummary(settings))
+            + SubtitleLog.settingsSummary(settings))
 
         let session: StreamControlling
         if demoMode {
@@ -2972,7 +2970,7 @@ final class AppModel: ObservableObject {
         guard let frame = lastFrame else {
             // Çeviri sürüyor ama PS5'ten henüz görüntü gelmedi: tuş sessizce yok sayılmasın.
             if !refresh {
-                server.sendSubtitle(String(localized: "Couldn't capture the screen: no picture from the PS5 yet."), durationMs: 4000)
+                server.sendSubtitle(ConsoleText.screenNoPicture(xbox: isXbox), durationMs: 4000)
             }
             return
         }

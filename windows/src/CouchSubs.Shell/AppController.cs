@@ -2377,7 +2377,7 @@ public sealed class AppController : INotifyPropertyChanged, IDisposable
         if (lastFrame is not { } frame)
         {
             // Çeviri sürüyor ama PS5'ten henüz görüntü gelmedi: tuş sessizce yok sayılmasın.
-            if (!refresh) server.SendSubtitle(text["Couldn't capture the screen: no picture from the PS5 yet."], 4000);
+            if (!refresh) server.SendSubtitle(ConsoleText.ScreenNoPicture(text, IsXbox), 4000);
             return ScreenOutcome.NotRunning;
         }
         if (screenWork is { } running)
@@ -2670,7 +2670,7 @@ public sealed class AppController : INotifyPropertyChanged, IDisposable
             SubtitleLog.Write($"oturum başladı: {settings.SourceLanguage}→{settings.TargetLanguage}, "
                 + $"motor: {(OnlineTranslationActive ? settings.OnlineEngine.ToString() : "ücretsiz")}, seçilen motor: {settings.Engine}, paketler: {(settings.GamePacks ? "açık" : "kapalı")}, "
                 + $"görüntü: {(demoMode ? "deneme modu" : readsCapture ? IsXbox ? "seçilen pencere (Xbox, bağlanılmaz)" : "seçilen pencere" : IsXbox ? "Xbox" : readsWindow ? "Remote Play penceresi" : "PS5")}"
-                + $", {SessionSummary.ScreenText(settings)}");
+                + $", {SessionSummary.ScreenText(settings)}, {SessionSummary.ScreenTextKinds(settings)}");
 
             IStreamSession stream;
             if (demoMode)
@@ -3519,7 +3519,7 @@ public sealed class AppController : INotifyPropertyChanged, IDisposable
             {
                 try { await Task.Delay(TimeSpan.FromSeconds(15), token).ConfigureAwait(false); }
                 catch (OperationCanceledException) { return; }
-                if (gameSense.ShouldLogPhoneIdle(DateTime.UtcNow - started, settings.ReadsGamePhone)) SubtitleLog.Write(GameSense.PhoneIdleLog);
+                if (gameSense.ShouldLogPhoneIdle(DateTime.UtcNow - started, settings.ReadsGamePhone)) SubtitleLog.Write(gameSense.PhoneIdleLine);
                 if (!gameSense.ShouldAsk(DateTime.UtcNow - started, settings.AskGame && settings.SharePool)) continue;
                 gameSense.MarkAsked();
                 post(() => { if (!token.IsCancellationRequested) AskingGame = true; });

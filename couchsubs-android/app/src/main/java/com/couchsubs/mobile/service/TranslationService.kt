@@ -64,6 +64,7 @@ import com.couchsubs.mobile.translation.MlKitTranslator
 import com.couchsubs.mobile.translation.ModelDownloadProblem
 import com.couchsubs.mobile.translation.ModelDownloadRecovery
 import com.couchsubs.mobile.translation.TranslationCache
+import com.couchsubs.mobile.ui.ConsoleText
 import com.couchsubs.mobile.ui.MainActivity
 import com.couchsubs.mobile.xbox.XboxError
 import com.couchsubs.mobile.xbox.XboxStreamSession
@@ -86,8 +87,6 @@ class TranslationService : Service() {
         private const val CHANNEL = "translation"
         private const val NOTIFICATION_ID = 1
         private const val ACTION_STOP = "com.couchsubs.mobile.STOP"
-        /** Yazı tanıma en çok saniyede bu kadar kare okur (telefon ısınmasın; altyazı için yeterli). */
-        private const val MAX_READS_PER_SECOND = 5
         /** PS5'e çalışan oyunun sorulma aralığı (ortak havuz). */
         private const val GAME_PROBE_MS = 2 * 60 * 1000L
         /** TV bağlantısı koptuktan sonra en çok bu kadar "yeniden bağlanılıyor" gösterilir (Mac/iPhone/Windows ile aynı). */
@@ -125,6 +124,20 @@ class TranslationService : Service() {
 
         /** Çalışan hizmet ("ekranı çevir" düğmesi buraya gelir). */
         @Volatile private var current: TranslationService? = null
+
+        /** Uygulamanın ekranı arka plana geçti (MainActivity.onStop): arka plan süresi ısı satırına yazılır (iPhone ile aynı). */
+        fun appLeft() {
+            val service = current ?: return
+            if (service.backgroundSince == 0L) service.backgroundSince = System.currentTimeMillis()
+        }
+
+        /** Uygulamanın ekranı öne geldi (MainActivity.onStart): arka planda geçen süre ve şimdiki ısı günlüğe yazılır. */
+        fun appReturned() {
+            val service = current ?: return
+            if (service.backgroundSince == 0L) return
+            service.writeThermal(force = true)
+            service.backgroundSince = 0L
+        }
 
         /**
          * "Ekranı çevir": PS5'in şu anki karesinin tamamı bir kez okunur, yazı grupları tek istekte çevrilir; sonuçlar
@@ -437,6 +450,13 @@ class TranslationService : Service() {
     private val background = Executors.newSingleThreadScheduledExecutor { Thread(it, "CouchSubs background").apply { isDaemon = true } }
     private val reading = AtomicBoolean(false)
     private var lastRead = 0L
+    /** Isı basamağı (SessionHealth.thermalLevel; 0 normal … 3 kritik); okuma sıklığı buna göre ([ReadPace]). */
+    @Volatile private var thermal = 0
+    /** Son günlüğe yazılan ısı basamağı ([ReadPace.thermalLine]); -1 henüz yazılmadı. */
+    @Volatile private var loggedThermal = -1
+    /** Uygulama çeviri sürerken arka plana geçti: o an (ms); 0 önde. */
+    @Volatile private var backgroundSince = 0L
+    private var thermalListener: PowerManager.OnThermalStatusChangedListener? = null
     /**
      * Altyazı hattının göndericisi: ekranda menü varken satırları bekletir, menü kapanınca konuşma satırını gönderir
      * (#1240); her karede yoklanır, geçişleri günlüğe yazar (Mac/iPhone ile aynı satırlar).
@@ -672,6 +692,31 @@ class TranslationService : Service() {
         return START_NOT_STICKY
     }
 
+    /**
+     * Uygulama son kullanılanlardan kaydırılarak kapatıldı: çeviri iPhone'daki gibi durur (iOS kaydırılan uygulamayı
+     * sonlandırır). Eskiden ön plan hizmeti PS5 akışı, yazı tanıma ve uyanık tutma kilidiyle süresiz sürüyordu; kullanıcı
+     * "uygulamayı kapatınca bile telefon ısınıyor" dedi (X). Resim içinde resim penceresi ayrı görevdeyken başka görev
+     * kaydırıldıysa ya da uygulama yalnız arka plana geçtiyse çeviri sürer ([TaskRemoval]).
+     */
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        super.onTaskRemoved(rootIntent)
+        val alive = runCatching {
+            getSystemService(android.app.ActivityManager::class.java).appTasks.mapNotNull { task ->
+                runCatching { task.taskInfo.baseIntent.component?.className }.getOrNull()
+            }
+        }.getOrDefault(emptyList())
+        val removed = rootIntent?.component?.className
+        if (!TaskRemoval.stops(removed, alive)) {
+            Log.i(TAG, "uygulamanın bir görevi kapatıldı, başka görevi açık (Resim içinde resim); çeviri sürüyor")
+            return
+        }
+        Log.i(TAG, "uygulama kapatıldı, çeviri durduruldu")
+        Backend.breadcrumb("uygulama kapatıldı, çeviri durduruldu")
+        // Bildirim hemen kalkar; akış, yazı tanıma ve kilitler onDestroy'da bırakılır.
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        stopSelf()
+    }
+
     private fun startInForeground() {
         val manager = getSystemService(NotificationManager::class.java)
         manager.createNotificationChannel(NotificationChannel(CHANNEL, getString(R.string.channel_translation), NotificationManager.IMPORTANCE_LOW))
@@ -725,10 +770,16 @@ class TranslationService : Service() {
         settings.translating = true
         Backend.breadcrumb("çeviri: başlıyor (${settings.target.name}, ${settings.engine.name}, paketler ${settings.packsEnabled})")
         // Oturum başı ayar özeti: telefon okuyucusunun açık mı kapalı mı olduğu günlükte görünsün (#1202).
-        Log.i(TAG, "oturum başladı: " + com.couchsubs.mobile.settings.SessionLogSummary.of(settings.autoScreenText, settings.readsGamePhone))
+        Log.i(TAG, "oturum başladı: " + com.couchsubs.mobile.settings.SessionLogSummary.of(settings))
         synchronized(gamePhoneHint) { gamePhoneHint.reset() }
         // Çevrimiçi motor satırı ücretsiz çeviriye bıraktığında nedeni günlüğe gider (Mac/Windows ile aynı).
         com.couchsubs.mobile.translation.SentenceTranslator.fallbackLog = Backend::breadcrumb
+        // Hizmetin sınır/kota/red yanıtının özeti kalıcı ceviri.log'a da gider; logcat tamponu bunu tutmuyordu (#1461).
+        com.couchsubs.mobile.translation.TranslationLog.file = File(filesDir, com.couchsubs.mobile.translation.TranslationLog.FILE_NAME)
+        com.couchsubs.mobile.translation.SentenceTranslator.responseLog = { line ->
+            Backend.breadcrumb(line)
+            com.couchsubs.mobile.translation.TranslationLog.write(line)
+        }
         startedAt = System.currentTimeMillis()
         LiveState.update { LiveStatus(running = true, demo = demo, phase = getString(R.string.phase_preparing), startedAt = startedAt, engineLabel = engineLabel()) }
         TvAwayAlert.reset(this)
@@ -1049,7 +1100,8 @@ class TranslationService : Service() {
             // #1240). Eskiden menüde altyazı hiç okunmuyordu; menü sanılan anlarda konuşma satırları kayboluyordu.
             // Menüdeki kareler sessizlik özetinde sayılır (bkz. SubtitlePipeline.skipForMenu).
             if (menuSender?.poll() == true) pipeline?.skipForMenu()
-            if (!reading.get() && now - lastRead >= 1000 / MAX_READS_PER_SECOND) {
+            // Okuma saniyede en çok 5 kez, telefon ısınınca daha seyrek (ReadPace; iPhone ile aynı).
+            if (!reading.get() && com.couchsubs.mobile.core.ReadPace.waitMs(now, lastRead.takeIf { it > 0 }, thermal) == 0L) {
                 val area = region
                 // Karenin geldiği an: gecikme buradan TV'ye gidene kadar ölçülür (hattın saatiyle).
                 val capturedAt = com.couchsubs.mobile.core.monotonicClock()
@@ -1262,6 +1314,36 @@ class TranslationService : Service() {
             session?.let { s -> LiveState.update { it.withFrames(s.framesReceived, System.currentTimeMillis()) } }
         }, 2, 2, TimeUnit.SECONDS)
         background.scheduleWithFixedDelay({ writeHealth() }, SessionHealth.INTERVAL_MS, SessionHealth.INTERVAL_MS, TimeUnit.MILLISECONDS)
+        watchThermal()
+    }
+
+    /**
+     * Telefon ısınınca okuma seyrekleşir ([ReadPace]); her ısı değişimi arka plan süresiyle günlüğe yazılır (X: "telefon
+     * ısınıyor, kasıyor"; iPhone ile aynı satır). Android 10 öncesinde ısı bilinmez, okuma saniyede 5'te kalır.
+     */
+    private fun watchThermal() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q || thermalListener != null) return
+        val power = getSystemService(PowerManager::class.java) ?: return
+        val listener = PowerManager.OnThermalStatusChangedListener { status ->
+            thermal = SessionHealth.thermalLevel(status)
+            writeThermal()
+        }
+        thermalListener = listener
+        // Eklenince şimdiki durum da hemen bildirilir.
+        runCatching { power.addThermalStatusListener(mainExecutor, listener) }
+    }
+
+    /** Isı basamağı değiştiyse (ya da [force]) tanı satırı: ısı, okuma sıklığı, arka planda geçen süre, oturum süresi. */
+    private fun writeThermal(force: Boolean = false) {
+        if (startedAt <= 0 || destroyed) return
+        val level = thermal
+        if (!force && level == loggedThermal) return
+        loggedThermal = level
+        val now = System.currentTimeMillis()
+        val line = com.couchsubs.mobile.core.ReadPace.thermalLine(level,
+            backgroundSince.takeIf { it > 0 }?.let { (now - it) / 1000 }, (now - startedAt) / 60_000)
+        Log.i(TAG, "ısı: $line")
+        Backend.breadcrumb("ısı: $line")
     }
 
     // --- Uzun oturum tanısı ---
@@ -1335,7 +1417,7 @@ class TranslationService : Service() {
             return
         }
         if (!streaming) {
-            server.sendSubtitle(getString(R.string.screen_no_picture), 4000)
+            server.sendSubtitle(getString(ConsoleText.screenNoPicture(Services.settings.xbox)), 4000)
             return
         }
         // Düğmeye basıldı: süren telefon izlemesi bırakılır; yeni çeviri telefonu yeniden izlemeye başlar.
@@ -1478,7 +1560,7 @@ class TranslationService : Service() {
         val pixels = SubtitleReader.copyRegion(frame, CropRegion(0.0, 1.0, 0.0, 1.0))
         val generation = screenGeneration.get()
         if (pixels == null) {
-            if (!refresh) failScreen(generation, getString(R.string.screen_no_picture))
+            if (!refresh) failScreen(generation, getString(ConsoleText.screenNoPicture(Services.settings.xbox)))
             return
         }
         val free = freeTranslator
@@ -1597,7 +1679,10 @@ class TranslationService : Service() {
         onlineEngine(free)?.also { online ->
             // Motor çeviremeyince nedeni ana ekranda söylenir, düzelince kalkar (GitHub #1322; Mac/iPhone/Windows ile aynı).
             online.onFailureChanged = { state ->
-                if (state != null) Log.i(TAG, "çevrimiçi motor çeviremedi: ${settings.engine} $state; yedek: ücretsiz çeviri")
+                if (state != null) "çevrimiçi motor çeviremedi: ${settings.engine} $state; yedek: ücretsiz çeviri".let { line ->
+                    Log.i(TAG, line)
+                    com.couchsubs.mobile.translation.TranslationLog.write(line)
+                }
                 LiveState.update { it.copy(onlineIssue = state) }
             }
         }
@@ -1844,6 +1929,10 @@ class TranslationService : Service() {
         screenReader?.close()
         screenReader = null
         if (current === this) current = null
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) thermalListener?.let { listener ->
+            runCatching { getSystemService(PowerManager::class.java)?.removeThermalStatusListener(listener) }
+        }
+        thermalListener = null
         wakeLock?.takeIf { it.isHeld }?.release()
         wifiLocks.forEach { lock -> runCatching { if (lock.isHeld) lock.release() } }
         wifiLocks = emptyList()

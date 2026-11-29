@@ -575,6 +575,19 @@ CAPABILITIES = {
         ("android", "couchsubs-android/app/src/main/java/com/couchsubs/mobile/service/TranslationService.kt", r"PlayedGame\.noteLine\(pair\.origin == \"paket\", library, identify\)"),
         ("android", _DROID_TESTS + "GameSenseTest.kt", r"fun phoneIdleIsLoggedOncePerSessionWhileTheGameIsUnknown\("),
     ],
+    # #1443 beta-109 günlüğü: "telefon aranmıyor" satırı okunan satırların bir pakete hiç uymadığını söylüyordu; oysa üç
+    # satır GTA 6 paketindeydi, tanımaya beş gerekir. Satır artık bakılan satır sayısını ve en çok oy alan paketi yazıyor.
+    "Telefon aranmıyor günlüğünde okunan satır ve paket oyu sayısı (#1443)": [
+        ("mac", _CORE + "GameSense.swift", r"public var phoneIdleLine: String"),
+        ("mac", _CORE + "GameChoice.swift", r"self\.onLog\(self\.sense\.phoneIdleLine\)"),
+        ("mac", _CORE_TESTS + "GameSenseTests.swift", r"func testPhoneIdleLineCountsVotesAndRecognitionKeepsTryingAfterwards\("),
+        ("windows", _WIN + "GameSense.cs", r"public string PhoneIdleLine"),
+        ("windows", "windows/src/CouchSubs.Shell/AppController.cs", r"SubtitleLog\.Write\(gameSense\.PhoneIdleLine\)"),
+        ("windows", _WIN_TESTS + "GameSenseTests.cs", r"void PhoneIdleLineCountsVotesAndRecognitionKeepsTryingAfterwards\("),
+        ("android", _DROID + "GameSense.kt", r"val phoneIdleLine: String"),
+        ("android", "couchsubs-android/app/src/main/java/com/couchsubs/mobile/service/PlayedGame.kt", r"log\(sense\.phoneIdleLine\)"),
+        ("android", _DROID_TESTS + "GameSenseTest.kt", r"fun phoneIdleLineCountsVotesAndRecognitionKeepsTryingAfterwards\("),
+    ],
     # beta.89: TV'nin adresi değişince kayıtlı adres sessiz kalıyor, kurulum "Key Server kapalı" diyordu; eşli TV kaldırılamıyordu.
     "Kayıtlı TV adresi sessizse TV'yi ağda yeniden bulma (TVReach; reddedilen bağlantı yanıt sayılır)": [
         ("mac", _CORE + "LGTV/TVReach.swift", r"public static func responds\(host: String, brand: TVBrand"),
@@ -627,6 +640,18 @@ CAPABILITIES = {
         ("android", "couchsubs-android/app/src/main/java/com/couchsubs/mobile/tv/TvSessionLauncher.kt", r"samsungForgetsOnList\(knownStale, presence\)"),
         ("android", "couchsubs-android/app/src/main/java/com/couchsubs/mobile/tv/samsung/SamsungInstaller.kt", r"fun installedPresence\(\)"),
         ("android", "couchsubs-android/app/src/main/java/com/couchsubs/mobile/ui/TvInstallScreen.kt", r"R\.string\.tvinstall_host_pc_steps"),
+    ],
+    # Telefon ısınması (X, iPhone 15 Pro): iPhone'da okuma sınırsızdı, iki telefonda da ısıya bakılmıyordu. Masaüstünde
+    # FrameCadence işlemci yüküne göre zaten seyrekleşir; Windows'ta güvenilir ısı bilgisi olmadığından yalnız telefonlarda.
+    "Telefonda altyazı okuması saniyede en çok 5, ısı yüksekken 2, kritikken 1; ısı değişimi arka plan süresiyle günlüğe (ReadPace)": [
+        ("mac", _CORE + "Pipeline/ReadPace.swift", r"public static func waitMs\("),
+        ("android", _DROID + "ReadPace.kt", r"fun waitMs\("),
+        ("iphone", "couchsubs-ios/CouchSubs/PhoneModel.swift", r"ReadPace\.waitMs\("),
+        ("android", "couchsubs-android/app/src/main/java/com/couchsubs/mobile/service/TranslationService.kt", r"ReadPace\.waitMs\("),
+        ("iphone", "couchsubs-ios/CouchSubs/PhoneModel.swift", r"ReadPace\.thermalLine\("),
+        ("android", "couchsubs-android/app/src/main/java/com/couchsubs/mobile/service/TranslationService.kt", r"ReadPace\.thermalLine\("),
+        ("mac", _CORE_TESTS + "ReadPaceTests.swift", r"func testIntervalSlowsDownWithHeat"),
+        ("android", _DROID_TESTS + "ReadPaceTest.kt", r"fun intervalSlowsDownWithHeat"),
     ],
 }
 

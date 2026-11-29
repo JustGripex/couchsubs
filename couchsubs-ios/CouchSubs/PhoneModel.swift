@@ -256,6 +256,14 @@ final class PhoneModel: ObservableObject {
     private var healthTask: Task<Void, Never>?
     /// Bu oturumda iOS'un gönderdiği bellek uyarıları.
     private var memoryWarnings = 0
+    /// Isı değişimi gözlemcisi (ProcessInfo.thermalStateDidChangeNotification); çeviri sürerken var.
+    private var thermalObserver: NSObjectProtocol?
+    /// Son günlüğe yazılan ısı basamağı (`ReadPace.thermalLine`).
+    private var loggedThermal: Int?
+    /// Uygulama çeviri sürerken arka plana geçti (ana ekran, kilit, Resim içinde resim): o an. Öne dönünce süre yazılır.
+    private var backgroundSince: Date?
+    /// Son altyazı okumasının başladığı an (`ReadPace`; milisaniye saati).
+    private var lastReadAt: Int?
 
     private let services: PhoneServices
     private let store: AppStore
@@ -676,6 +684,17 @@ final class PhoneModel: ObservableObject {
         }
     }
 
+    /// "Hesap kimliğini elle gir": Sony girişi açılamayan kullanıcılar (ör. servis sağlayıcı engelliyor) PSN hesap
+    /// kimliğini base64 olarak (8 bayt, 12 karakter) yazar. Web girişiyle aynı biçimde saklanır. Geçersizse false.
+    @discardableResult
+    func useManualAccountId(_ value: String) -> Bool {
+        guard let id = PSNAccount.accountId(fromBase64: value) else { return false }
+        RemotePlayLog.write("PSN hesap kimliği elle girildi")
+        accountId = id
+        store.save(id, for: StoreKey.accountId)
+        return true
+    }
+
     func discoverConsoles() async -> [ConsoleInfo] { await services.discoverConsoles() }
 
     /// PS5'e ikinci hesapla kayıt olur (PS5'teki 8 haneli kodla).
@@ -782,7 +801,7 @@ final class PhoneModel: ObservableObject {
         SubtitleLog.write("oturum başladı: CouchSubs iOS \(AppIdentity.version), \(settings.sourceLanguage)→\(settings.targetLanguage), "
             + "motor: \(onlineTranslationActive ? settings.onlineEngine.rawValue : "ücretsiz"), "
             + "seçilen motor: \(settings.translationEngine.rawValue), paketler: \(settings.gamePacks ? "açık" : "kapalı"), "
-            + "görüntü: \(demoMode ? "deneme modu" : xbox != nil ? "Xbox (Beta)" : "PS5"), " + SubtitleLog.areaSummary(settings))
+            + "görüntü: \(demoMode ? "deneme modu" : xbox != nil ? "Xbox (Beta)" : "PS5"), " + SubtitleLog.settingsSummary(settings))
         guard let (session, consoleName) = makeSession(xbox: xbox) else { return }
         // "Durdur / Başlat" takılı okumayı da bırakır: eskiden iPhone'da takılan okuma bitmezse yalnız uygulamayı kapatıp
         // açmak düzeltiyordu.
@@ -921,6 +940,11 @@ final class PhoneModel: ObservableObject {
         }
         healthTask?.cancel()
         healthTask = nil
+        if let thermalObserver { NotificationCenter.default.removeObserver(thermalObserver) }
+        thermalObserver = nil
+        loggedThermal = nil
+        backgroundSince = nil
+        lastReadAt = nil
         dubber?.stop()
         tvWaitTask?.cancel()
         tvWaitTask = nil
@@ -1000,6 +1024,11 @@ final class PhoneModel: ObservableObject {
         syncTVPairing()
         guard isRunning else { return }
         if afterBackground { markBackground(false) }
+        // Arka planda geçen süre (Resim içinde resim açıksa çeviri bu sürede de sürdü) ve şimdiki ısı günlüğe.
+        if backgroundSince != nil {
+            writeThermal(force: true)
+            backgroundSince = nil
+        }
         if session?.hasGivenUp == true {
             // Oturum yeniden denemeyi bırakmıştı: `reconnectNow` bir şey yapmaz, kullanıcı uygulamayı kapatıp açmak zorunda
             // kalıyordu. Arka planda (PiP) görüntü çözülemeyince "görüntü gelmiyor" diye bırakılabiliyor; dönüşte yeni
@@ -1015,7 +1044,10 @@ final class PhoneModel: ObservableObject {
     /// gecikmeli uyarı kurulur: Resim içinde resim penceresi açılmazsa iOS yerel ağ bağlantısını ve görüntü okumayı durdurur
     /// (pencere açılınca uyarı kalkar). Deneme modunda PS5 yok, uyarı da yok.
     func enteredBackground() {
-        if isRunning { markBackground(true) }
+        if isRunning {
+            markBackground(true)
+            if backgroundSince == nil { backgroundSince = Date() }
+        }
         if isRunning, settings.output.showsOnTV, !demoMode { tvAway.left(linked: tvClients > 0) }
         guard isRunning, !demoMode, notifiesDisconnect else { return }
         onPausedInBackground()
@@ -1038,6 +1070,30 @@ final class PhoneModel: ObservableObject {
                 self?.writeHealth()
             }
         }
+        // Telefon ısınınca okuma seyrekleşir (`ReadPace`); her ısı değişimi arka plan süresiyle günlüğe yazılır (X: "telefon
+        // ısınıyor, kasıyor"; Android ile aynı satır).
+        loggedThermal = nil
+        writeThermal()
+        if thermalObserver == nil {
+            thermalObserver = NotificationCenter.default.addObserver(forName: ProcessInfo.thermalStateDidChangeNotification,
+                                                                     object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.writeThermal() }
+            }
+        }
+    }
+
+    /// Isı basamağı değiştiyse (ya da `force`) tanı satırı: ısı, okuma sıklığı, arka planda geçen süre, oturum süresi.
+    private func writeThermal(force: Bool = false) {
+        guard let startedAt else { return }
+        let thermal = ReadPace.thermalLevel()
+        guard force || thermal != loggedThermal else { return }
+        loggedThermal = thermal
+        let line = ReadPace.thermalLine(thermal: thermal,
+                                        backgroundSeconds: backgroundSince.map { Int(Date().timeIntervalSince($0)) },
+                                        sessionMinutes: Int(Date().timeIntervalSince(startedAt) / 60))
+        RemotePlayLog.write("Isı: \(line)")
+        SubtitleLog.write("ısı: \(line)")
+        onDiagnostic("ısı: \(line)")
     }
 
     private func writeHealth(note: String? = nil) {
@@ -1062,6 +1118,9 @@ final class PhoneModel: ObservableObject {
     /// Uygulama kapanıyor (UIApplication.willTerminateNotification): Xbox oturumu kapatılır (bağlantı ve Xbox hizmetindeki
     /// oturum, DELETE), en çok iki saniye beklenir. Kapatılmayan oturumu Xbox açık sayıp sonraki bağlantıyı reddediyordu.
     func closeXboxOnQuit() {
+        // Uygulama sistemden kapatıldı (uygulama değiştiriciden kaydırma): süreç biter, çeviri de durur (Android'deki
+        // TranslationService.onTaskRemoved ile aynı satır).
+        if isRunning { RemotePlayLog.write("uygulama kapatıldı, çeviri durduruldu") }
         guard session is XboxStreamSession else { return }
         RemotePlayLog.write("Xbox: uygulama kapanıyor; oturum kapatılıyor")
         session?.stop()
@@ -1712,6 +1771,18 @@ final class PhoneModel: ObservableObject {
             var token = token
             var next = (frame: frame, capturedAt: capturedAt)
             while let model = self {
+                // Okuma saniyede en çok 5 kez, telefon ısınınca daha seyrek (`ReadPace`; Android ile aynı). Beklerken gelen
+                // kare atlanır ve `skippedFrame`'de tutulur; bekleme bitince en yenisi okunur.
+                let wait = ReadPace.waitMs(now: SubtitleStabilizer.uptimeMs(), last: model.lastReadAt, thermal: ReadPace.thermalLevel())
+                if wait > 0 {
+                    try? await Task.sleep(nanoseconds: UInt64(wait) * 1_000_000)
+                    guard model.pipeline === pipeline else { return }
+                    if let newer = model.skippedFrame {
+                        model.skippedFrame = nil
+                        next = newer
+                    }
+                }
+                model.lastReadAt = SubtitleStabilizer.uptimeMs()
                 await pipeline.process(next.frame, region: model.settings.region, capturedAt: next.capturedAt)
                 // Okuma sürerken atlanan son kare hemen okunur: altyazı belirirken gelen son kare atlanıp ardından kare
                 // gelmezse yeni satır okunmuyordu (GitHub #1019; Mac ve Windows ile aynı).
@@ -2103,7 +2174,7 @@ final class PhoneModel: ObservableObject {
             return
         }
         guard let frame = framePreview.image else {
-            if !refresh { server.sendSubtitle(String(localized: "Couldn't capture the screen: no picture from the PS5 yet."), durationMs: 4000) }
+            if !refresh { server.sendSubtitle(ConsoleText.screenNoPicture(xbox: isXbox), durationMs: 4000) }
             return
         }
         if !refresh {

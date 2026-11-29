@@ -712,7 +712,10 @@ class RegionWatcher(
             // RegionWatcher ve Windows ile aynı.
             val whole = screen?.takeIf { it.isValid }
             val painted = blocks.indices.filter { styles[it] != null }
-            val targets = painted.map { i ->
+            val kinds: List<ScreenTextKind?> = if (modes) inPlaceKinds(painted.map { i ->
+                paintKind(candidate.paragraphs.subList(blocks[i].start, blocks[i].start + blocks[i].count), blocks[i].card, kind)
+            }, beside) else painted.map { null }
+            val targets = painted.mapIndexed { n, i ->
                 val block = blocks[i]
                 val style = styles[i]!!
                 val box = block.box
@@ -723,7 +726,7 @@ class RegionWatcher(
                     if (block.count > 1) maxOf(2, block.rows) else block.rows,
                     style.surface.background, style.surface.foreground, style.look.upper, style.look.align,
                     TextPainter.words((block.start until block.start + block.count).joinToString(" ") { candidate.paragraphs[it] }),
-                    if (modes) inPlaceKind(paintKind(candidate.paragraphs.subList(block.start, block.start + block.count), block.card, kind), beside) else null,
+                    kinds[n],
                     (block.start until block.start + block.count).joinToString(" ") { candidate.paragraphs[it] }.let {
                         it.contains(ButtonIcons.MARKER) || ButtonPrompts.isPrompt(IconText.plain(it))
                     })
@@ -778,6 +781,18 @@ class RegionWatcher(
          */
         internal fun inPlaceKind(kind: ScreenTextKind, beside: Boolean): ScreenTextKind? =
             if (beside || kind == ScreenTextKind.OTHER) kind else null
+
+        /**
+         * Bir okumanın gruplarına [inPlaceKind]: yanına yazma kapalıyken okumada arayüz yazısı (menü, görev/kart, yardım) varsa
+         * aynı okumanın "diğer" sayılan kısa etiketleri de o arayüzün parçasıdır, yerinde örtülür (#1391 beta.109: harita menü
+         * sayılmayınca kartın başlığı ve açıklaması örtülüyor, "MEDIUM", "TAKE VALUE" gibi kısa etiketleri ve sekmeler yanına
+         * yazılıyordu). Yalnız "diğer" yazı taşıyan okuma (oyun dünyasındaki tabela, #1300) türünü korur. Mac/iPhone
+         * (inPlaceKinds) ve Windows aynı.
+         */
+        internal fun inPlaceKinds(kinds: List<ScreenTextKind>, beside: Boolean): List<ScreenTextKind?> {
+            val ui = !beside && kinds.any { inPlaceKind(it, false) == null }
+            return kinds.map { if (ui) null else inPlaceKind(it, beside) }
+        }
 
         /**
          * Yanına yazma kapalıyken ikiz kutu çizilmez: kutunun yazısı kendi dikdörtgenine, kutunun ölçülen zemin renginde
@@ -992,9 +1007,13 @@ class RegionWatcher(
          *   ölçüler satırın yeni yerine taşınır. Satır yana kaydıysa ([ROW_PAINT_SHIFT]) eski ölçüler taşınamaz; satır örtülür
          *   ve bundan sonra hep örtülür (kip en çok bir kez, örtüye döner).
          * - [map]: harita düzeninde ikiz kutu çizilmez (haritanın üstünde yüzen kutular); ikiz seçilen blok örtülür.
+         * - [inPlace] (yanına yazma kapalı): yeni ölçüm satırı yerinde örtüyorsa örtü kazanır, saklı yan/ikiz geri taşınmaz;
+         *   satır bundan sonra hep örtülür (#1391 beta.109: bir kez yana düşen kart etiketi kart bütün okununca da yanda
+         *   kalıyor, aynı yazı başka alanda da yanına çiziliyordu).
          * Mac/iPhone (RegionWatcher.steadyPaints) ve Windows (RegionWatcher.SteadyPaints) aynı.
          */
-        internal fun steadyPaints(blocks: List<Block>, texts: List<String>, memory: MutableMap<String, RowPaint>, map: Boolean): List<Block> {
+        internal fun steadyPaints(blocks: List<Block>, texts: List<String>, memory: MutableMap<String, RowPaint>, map: Boolean,
+                                  inPlace: Boolean = false): List<Block> {
             val seen = HashSet<String>()
             val result = blocks.mapIndexed { i, block ->
                 var paint = block.paint ?: return@mapIndexed block
@@ -1004,7 +1023,7 @@ class RegionWatcher(
                 seen.add(key)
                 val box = block.box
                 val kept = memory[key]
-                if (kept != null && kept.mode != paint.mode) {
+                if (kept != null && kept.mode != paint.mode && !(inPlace && paint.mode == TextPaint.MODE_COVER)) {
                     val dx = box.left - kept.box.left
                     val dy = box.top - kept.box.top
                     paint = if (kept.mode == TextPaint.MODE_COVER || kotlin.math.abs(dx) > ROW_PAINT_SHIFT) coverOnly(paint)
@@ -1103,6 +1122,10 @@ class RegionWatcher(
             if (minOf(a, b) <= 0 || maxOf(a, b) > 1.3 * minOf(a, b)) return false
             if (minOf(next.bottom, box.bottom) - maxOf(next.top, box.top) < 0.6 * minOf(a, b)) return false
             if (text.none { it.isLowerCase() } && row.text.none { it.isLowerCase() }) return false
+            // Haritadaki uzaklık ("1.13 km", "4 ft") kartın solundaki işaretin yazısıdır, kartın satırıyla aynı hizada dursa da
+            // ona katılmaz (#1391 beta.109: açıklamanın satırına katılıp çeviriye "1,13 km kulübü" diye giriyor, örtüsü kartın
+            // dışına, işaretin üstüne taşıyor, açıklama bölünüyordu). Mac/iPhone ve Windows aynı.
+            if (ScreenText.isDistance(IconText.plain(text)) || ScreenText.isDistance(IconText.plain(row.text))) return false
             // Tuş çubuğu ("◯ Back  ✕ Select"): her parça kendi başına bir istemse ayrı kalır, ayrı küçük etiket olarak çizilir.
             if (ButtonPrompts.isBarPiece(text) && ButtonPrompts.isBarPiece(row.text)) return false
             val gap = (next.left - box.right) * aspect
@@ -1864,7 +1887,7 @@ class RegionWatcher(
         // Satırın çizim kipi bir kez seçilir ([steadyPaints]); harita düzeninde ikiz kutu yok.
         candidate.blocks?.let { blocks ->
             val steady = synchronized(rowPaints) {
-                steadyPaints(blocks, blockTexts(candidate).map { it.second }, rowPaints, area.map)
+                steadyPaints(blocks, blockTexts(candidate).map { it.second }, rowPaints, area.map, !writesBeside)
             }
             val kept = blocks.zip(steady).count { (a, b) -> a.paint?.mode != b.paint?.mode }
             candidate = candidate.copy(blocks = steady)
