@@ -803,7 +803,59 @@ public static class ButtonPrompts
         if (Verbs.Contains(first) && tokens.Count is >= 2 and <= 10 &&
             (Buttons.Contains(tokens[1]) || Lookalikes.Contains(tokens[1])))
             return true;
-        return IsIconPrompt(tokens, line) || IsGlyphPrompt(line) || IsGlyphBar(line) || IsColonGlyphPrompt(line);
+        return IsIconPrompt(tokens, line) || IsGlyphPrompt(line) || IsGlyphBar(line) || IsColonGlyphPrompt(line)
+            || IsColonActionPrompt(line);
+    }
+
+    /// <summary>
+    /// Simgenin iki noktaya yapışık okunuşu: satır başında ya da boşluktan sonra en çok iki karakter (satır başında üç),
+    /// ardından boşluksuz iki nokta ve büyük harf ("A:Rest", "):Marker", "L :Map", ":Zoom", "Ove :Back").
+    /// </summary>
+    private static readonly System.Text.RegularExpressions.Regex ColonMark =
+        new(@"^[^\s:]{3}\s?:(?=\p{Lu})|(?:^|(?<=\s))(?:[^\s:]{1,2}\s?)?:(?=\p{Lu})", System.Text.RegularExpressions.RegexOptions.Compiled);
+
+    /// <summary>Eylemin ilk harfine yapışık okunan simge ("ATouch grace": Xbox Ⓐ).</summary>
+    private static readonly System.Text.RegularExpressions.Regex GluedGlyph =
+        new(@"^[AXYB](?=\p{Lu}\p{Ll}{2,}(?:\s|$))", System.Text.RegularExpressions.RegexOptions.Compiled);
+
+    /// <summary>
+    /// Elden Ring (#1677): "Ⓐ:Rest at site of grace" ipucunda tuş simgesi tek harf okunup iki noktaya ve eyleme yapışıyor
+    /// ("A:Rest at site of grace", "O :Remove", "A:Open"), simge kimi zaman eylemin ilk harfine yapışıyor ("ATouch grace"),
+    /// sağ alttaki tuş çubuğu da tek satırda birden çok "simge :Eylem" çifti okunuyordu ("):Marker :Sites of grace L :Map Menu
+    /// :Zoom"); satırlar altyazı gibi çevriliyordu. İpucu: iki noktadan hemen sonra (boşluksuz) büyük harf gelen simge izi
+    /// satır başındaysa en çok altı sözcüklük eylem, satırda en az iki iz varsa tuş çubuğu ("itch display (mid) :Switch view
+    /// (right) 9 Simple view J:Help"), tek iz satır ortasındaysa önünde küçük harfle başlayan kesik sözcük ("t view :Help");
+    /// ya da satır başında A/X/Y/B eylemin büyük harfine yapışık ("ARest at site of grace"), en çok altı sözcük. Cümle sonu noktalaması, soru/ünlem, tırnak taşıyan satır ve iki
+    /// noktadan sonra boşluk bırakan konuşan adı ("O: Listen to me") ipucu değildir (Mac: ButtonPrompts.isColonActionPrompt,
+    /// Android: isColonActionPrompt).
+    /// </summary>
+    internal static bool IsColonActionPrompt(string line)
+    {
+        var trimmed = line.Trim();
+        if (trimmed.Any(c => "!?\"“”".Contains(c)) || SubtitleStabilizer.EndsSentence(trimmed)) return false;
+        var marks = ColonMark.Matches(trimmed);
+        var words = WithoutColonGlyphs(trimmed).Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)
+            .Where(word => word.Any(char.IsLetter)).ToList();
+        // Tuş çubuğunun başında simgenin harf kırıntısı kalabilir ("ck O:Remove A:Switch view").
+        if (marks.Count >= 2) return words.Count is > 0 and <= 16;
+        if (words.Count is 0 or > 6) return false;
+        var upper = char.IsUpper(words[0][0]);
+        // Tek iz satır başında değilse önündeki kesik sözcük küçük harfle başlar ("t view :Help", "t 9 :Detailed view").
+        if (marks.Count == 1) return marks[0].Index == 0 ? upper : !upper;
+        return upper && GluedGlyph.IsMatch(trimmed) && !trimmed.Any(c => ",;:".Contains(c));
+    }
+
+    /// <summary>
+    /// Satırdan iki noktaya yapışık simge izleri ve eyleme yapışık simge harfi atılmış hali ("A:Rest at site of grace" →
+    /// "Rest at site of grace", "ATouch grace" → "Touch grace"); öğrenilen ipucunun simgesiz okunuşu bununla tanınır
+    /// (<see cref="LearnedPrompts"/>). İz yoksa satır aynen döner (Mac: withoutColonGlyphs).
+    /// </summary>
+    internal static string WithoutColonGlyphs(string line)
+    {
+        var trimmed = line.Trim();
+        var text = ColonMark.Replace(trimmed, " ");
+        if (text == trimmed) text = GluedGlyph.Replace(trimmed, "");
+        return string.Join(' ', text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
     }
 
     private static readonly System.Text.RegularExpressions.Regex ColonGlyph =
