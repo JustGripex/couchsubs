@@ -64,8 +64,9 @@
             </Grid>
         </StackPanel>
 
-        <!-- Sağ: durum karoları, bildirimler, Canlı Akış ya da sessizlik nedeni; içerik uzadığında sayfayla birlikte büyür. -->
-        <DockPanel x:Name="Right" Grid.Column="2" MinHeight="{Binding ActualHeight, ElementName=Stage}" VerticalAlignment="Top">
+        <!-- Sağ: durum karoları, bildirimler, Canlı Akış ya da sessizlik nedeni; en az perde + düğmeler kadar, içerik uzadığında
+             sayfayla birlikte büyür (Canlı Akış listesi kalan yüksekliği doldurur, en az 200; FitRight). -->
+        <DockPanel x:Name="Right" Grid.Column="2" VerticalAlignment="Top">
             <!-- Dört karo (2 × 2, 12 aralık): renkli simge karesi, küçük anahtar + durum noktası, kalın değer, mono ek bilgi. -->
             <Grid x:Name="Tiles" DockPanel.Dock="Top" Margin="{t:Sp '0,0,0,m'}">
                 <Grid.ColumnDefinitions>
@@ -339,7 +340,7 @@
                             <c:Chip x:Name="StateChip" />
                             <TextBlock Text="{t:T 'Subtitles will appear here while you play.'}" Style="{StaticResource HintText}" Margin="{t:Sp '0,s,0,0'}" />
                         </StackPanel>
-                        <ScrollViewer MaxHeight="200" Style="{StaticResource CardScroll}">
+                        <ScrollViewer x:Name="FeedScroll" MaxHeight="200" Style="{StaticResource CardScroll}">
                             <ItemsControl x:Name="Feed" Focusable="False" AlternationCount="1000">
                                 <ItemsControl.ItemTemplate>
                                     <DataTemplate>
