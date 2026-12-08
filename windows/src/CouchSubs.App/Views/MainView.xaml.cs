@@ -188,6 +188,7 @@ public partial class MainView : UserControl
         var text = Localizer.Current;
         if (notesVersion is not null && notesVersion != controller.UpdateVersion)
         {
+            NotesScroll.ScrollToTop();
             UpdateNotes.IsExpanded = false;
             UpdateNotesText.Inlines.Clear();
             notesVersion = null;
@@ -201,6 +202,20 @@ public partial class MainView : UserControl
         var problem = controller.UpdateError ?? controller.UpdateHint;
         UpdateErrorText.Text = problem ?? "";
         UpdateErrorText.Visibility = problem is null ? Visibility.Collapsed : Visibility.Visible;
+    }
+
+    private void OnNotesWheel(object sender, System.Windows.Input.MouseWheelEventArgs e)
+    {
+        if (e.Delta > 0 && NotesScroll.VerticalOffset > 0 ||
+            e.Delta < 0 && NotesScroll.VerticalOffset < NotesScroll.ScrollableHeight)
+            return;
+
+        // At either edge, let the home page handle the next wheel step.
+        e.Handled = true;
+        Page.RaiseEvent(new System.Windows.Input.MouseWheelEventArgs(e.MouseDevice, e.Timestamp, e.Delta)
+        {
+            RoutedEvent = MouseWheelEvent
+        });
     }
 
     private async void OnUpdateNotesExpanded(object sender, RoutedEventArgs e)

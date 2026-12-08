@@ -108,8 +108,12 @@
                         <Button x:Name="UpdateButton" Content="{t:T 'Update now'}" Style="{StaticResource PrimaryButton}" Margin="{t:Sp '0,m,0,0'}" Click="OnUpdate" />
                         <Expander x:Name="UpdateNotes" Margin="{t:Sp '0,xs,0,0'}" Header="{t:T 'Release notes'}"
                                   Foreground="{DynamicResource textPrimaryBrush}" Expanded="OnUpdateNotesExpanded">
-                            <TextBlock x:Name="UpdateNotesText" Style="{StaticResource HintText}" TextWrapping="Wrap"
-                                       Margin="{t:Sp '0,xs,0,0'}" />
+                            <ScrollViewer x:Name="NotesScroll" Style="{StaticResource CardScroll}" MaxHeight="160"
+                                          Margin="{t:Sp '0,xs,0,0'}" Focusable="True" PanningMode="VerticalOnly"
+                                          AutomationProperties.Name="{t:T 'Release notes'}" PreviewMouseWheel="OnNotesWheel">
+                                <TextBlock x:Name="UpdateNotesText" Style="{StaticResource HintText}" TextWrapping="Wrap"
+                                           Padding="{t:Sp '0,0,s,0'}" />
+                            </ScrollViewer>
                         </Expander>
                     </StackPanel>
                 </c:Card>
