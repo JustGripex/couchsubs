@@ -144,9 +144,15 @@ public partial class MainView : UserControl
         var free = Page.ActualHeight - inset.Top - inset.Bottom - 2 * gap;
         var fill = (free - Sp.V("m") - Palette.Size["button"]) * 16 / 9;
         var left = Math.Floor(Math.Min(Math.Max(total * 2 / 3, fill), total * 0.7));
+        // Keep enough room for both the preview controls and two status tiles.
+        var stacked = total < 900;
+        Grid.SetColumnSpan(Stage, stacked ? 3 : 1);
+        Grid.SetRow(Right, stacked ? 1 : 0);
+        Grid.SetColumn(Right, stacked ? 0 : 2);
+        Grid.SetColumnSpan(Right, stacked ? 3 : 1);
+        Right.Margin = new Thickness(0, stacked ? gap : 0, 0, 0);
         Body.ColumnDefinitions[0].Width = new GridLength(Math.Max(0, left));
         Body.ColumnDefinitions[2].Width = new GridLength(1, GridUnitType.Star);
-        Body.MinHeight = Math.Max(0, free);
     }
 
     /// <summary>Kayıt arka planda hazırlanır; hazır olunca arayüz iş parçacığında gösterilir.</summary>
